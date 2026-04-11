@@ -307,3 +307,88 @@ func TestRenderCached_ModifiedFile(t *testing.T) {
 	_ = r1
 	_ = r2
 }
+
+func TestPlainTextRenderer_LargeFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "large.txt")
+
+	// Create a file with >10000 lines to trigger truncation and 5-digit gutter
+	var sb strings.Builder
+	for i := 0; i < 10005; i++ {
+		sb.WriteString("line content\n")
+	}
+	os.WriteFile(path, []byte(sb.String()), 0644)
+
+	r := &PlainTextRenderer{}
+	result, err := r.Render(path, 80)
+	if err != nil {
+		t.Fatalf("Render failed: %v", err)
+	}
+
+	if !strings.Contains(result, "... (truncated at 10000 lines)") {
+		t.Error("expected truncation notice for >10000 lines")
+	}
+
+	// With 10001 lines, gutter should be 5 digits wide
+	if !strings.Contains(result, "10000 │") {
+		t.Error("expected 5-digit gutter for 10000+ lines")
+	}
+}
+
+func TestPlainTextRenderer_MediumFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "medium.txt")
+
+	// Create a file with >1000 lines to trigger 4-digit gutter
+	var sb strings.Builder
+	for i := 0; i < 1001; i++ {
+		sb.WriteString("line\n")
+	}
+	os.WriteFile(path, []byte(sb.String()), 0644)
+
+	r := &PlainTextRenderer{}
+	result, err := r.Render(path, 80)
+	if err != nil {
+		t.Fatalf("Render failed: %v", err)
+	}
+
+	if !strings.Contains(result, "1001 │") {
+		t.Error("expected 4-digit gutter for 1000+ lines")
+	}
+}
+
+func TestMarkdownRenderer_NonExistentFile(t *testing.T) {
+	r := &MarkdownRenderer{}
+	_, err := r.Render("/nonexistent/file.md", 80)
+	if err == nil {
+		t.Fatal("expected error for non-existent file")
+	}
+}
+
+func TestPlainTextRenderer_NonExistentFile(t *testing.T) {
+	r := &PlainTextRenderer{}
+	_, err := r.Render("/nonexistent/file.txt", 80)
+	if err == nil {
+		t.Fatal("expected error for non-existent file")
+	}
+}
+
+func TestCodeRenderer_NonExistentFile(t *testing.T) {
+	r := &CodeRenderer{}
+	_, err := r.Render("/nonexistent/file.go", 80)
+	if err == nil {
+		t.Fatal("expected error for non-existent file")
+	}
+}
+
+func TestAddLineNumbers_LargeFile(t *testing.T) {
+	// Test the 4-digit and 5-digit gutter width branches
+	var sb strings.Builder
+	for i := 0; i < 1001; i++ {
+		sb.WriteString("x\n")
+	}
+	result := addLineNumbers(sb.String())
+	if !strings.Contains(result, "1001 │") {
+		t.Error("expected 4-digit gutter for 1001 lines")
+	}
+}
