@@ -2112,3 +2112,178 @@ func TestFormatAddedAt_InvalidFormat(t *testing.T) {
 		t.Fatalf("expected raw string fallback, got %q", result)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// getGitStatus — "added" branch (staged new file)
+// ---------------------------------------------------------------------------
+
+func TestGetGitStatus_AddedFile(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	initCmd := exec.Command("git", "init", tmpDir)
+	if err := initCmd.Run(); err != nil {
+		t.Skipf("git not available: %v", err)
+	}
+
+	exec.Command("git", "-C", tmpDir, "config", "user.name", "test").Run()
+	exec.Command("git", "-C", tmpDir, "config", "user.email", "test@test.com").Run()
+
+	// Create an initial commit so the repo has HEAD
+	dummyFile := tmpDir + "/dummy.txt"
+	os.WriteFile(dummyFile, []byte("dummy\n"), 0644)
+	exec.Command("git", "-C", tmpDir, "add", "dummy.txt").Run()
+	exec.Command("git", "-C", tmpDir, "commit", "-m", "initial").Run()
+
+	// Stage a new file (git add but don't commit)
+	addedFile := tmpDir + "/new.txt"
+	if err := os.WriteFile(addedFile, []byte("new content\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	exec.Command("git", "-C", tmpDir, "add", "new.txt").Run()
+
+	status := getGitStatus(addedFile)
+	if status != "added" {
+		t.Fatalf("expected 'added' for staged new file, got %q", status)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// renderGitDiff — untracked file (exercises --no-index branch)
+// ---------------------------------------------------------------------------
+
+func TestRenderGitDiff_UntrackedFile(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	initCmd := exec.Command("git", "init", tmpDir)
+	if err := initCmd.Run(); err != nil {
+		t.Skipf("git not available: %v", err)
+	}
+
+	exec.Command("git", "-C", tmpDir, "config", "user.name", "test").Run()
+	exec.Command("git", "-C", tmpDir, "config", "user.email", "test@test.com").Run()
+
+	// Create initial commit
+	dummyFile := tmpDir + "/dummy.txt"
+	os.WriteFile(dummyFile, []byte("dummy\n"), 0644)
+	exec.Command("git", "-C", tmpDir, "add", "dummy.txt").Run()
+	exec.Command("git", "-C", tmpDir, "commit", "-m", "initial").Run()
+
+	// Create an untracked file — renderGitDiff should use --no-index
+	untrackedFile := tmpDir + "/untracked.go"
+	if err := os.WriteFile(untrackedFile, []byte("package main\n\nfunc main() {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	result := renderGitDiff(untrackedFile, 80)
+	if !strings.Contains(result, "GIT DIFF") {
+		t.Fatal("renderGitDiff for untracked file should contain 'GIT DIFF' header")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// copyContent — image file type guard
+// ---------------------------------------------------------------------------
+
+func TestCopyContent_ImageFile(t *testing.T) {
+	m := NewModel()
+	tmpFile := t.TempDir() + "/test.png"
+	if err := os.WriteFile(tmpFile, []byte("fake png data"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m.fileList.setFiles([]tracker.TrackedFile{
+		{Path: tmpFile, AddedAt: "2024-01-01T00:00:00Z", FileType: "image", Size: 13, Source: "test"},
+	})
+
+	cmd := m.copyContent()
+	if cmd == nil {
+		t.Fatal("copyContent should return a cmd")
+	}
+
+	msg := cmd()
+	if fmsg, ok := msg.(flashMsg); ok {
+		if !strings.Contains(fmsg.text, "Cannot copy binary") {
+			t.Fatalf("expected 'Cannot copy binary' for image file, got %q", fmsg.text)
+		}
+	} else {
+		t.Fatalf("expected flashMsg, got %T", msg)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// copyContent — file too large to copy (>10MB)
+// ---------------------------------------------------------------------------
+
+func TestCopyContent_FileTooLarge(t *testing.T) {
+	m := NewModel()
+	tmpFile := t.TempDir() + "/huge.txt"
+
+	// Create a file larger than 10MB
+	f, err := os.Create(tmpFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Write 10MB + 1 byte using Truncate (sparse file — instant, no disk IO)
+	if err := f.Truncate(10*1024*1024 + 1); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	m.fileList.setFiles([]tracker.TrackedFile{
+		{Path: tmpFile, AddedAt: "2024-01-01T00:00:00Z", FileType: "plaintext", Size: 10*1024*1024 + 1, Source: "test"},
+	})
+
+	cmd := m.copyContent()
+	if cmd == nil {
+		t.Fatal("copyContent should return a cmd")
+	}
+
+	msg := cmd()
+	fmsg, ok := msg.(flashMsg)
+	if !ok {
+		t.Fatalf("expected flashMsg, got %T", msg)
+	}
+	if !strings.Contains(fmsg.text, "too large") {
+		t.Fatalf("expected 'too large' message, got %q", fmsg.text)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// View in preview focus with no content
+// ---------------------------------------------------------------------------
+
+func TestView_PreviewFocus_NoContent(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.focus = focusPreview
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	result := m.View()
+	if result == "" {
+		t.Fatal("view with preview focus should not be empty")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – refreshMsg resets lastPath
+// ---------------------------------------------------------------------------
+
+func TestUpdate_RefreshMsg(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.lastPath = "/tmp/old-file.txt"
+
+	updated, cmd := m.Update(refreshMsg{})
+	um := updated.(Model)
+	if um.lastPath != "" {
+		t.Fatal("refreshMsg should reset lastPath to force re-render")
+	}
+	if cmd == nil {
+		t.Fatal("refreshMsg should return a batch command")
+	}
+}
