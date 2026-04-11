@@ -67,6 +67,8 @@ func fileIcon(fileType string) string {
 		return "🖼️"
 	case "binary":
 		return "📦"
+	case "plaintext":
+		return "📃"
 	default:
 		return "📃"
 	}

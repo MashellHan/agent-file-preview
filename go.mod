@@ -1,6 +1,6 @@
 module github.com/MashellHan/agent-file-preview
 
-go 1.26.2
+go 1.24.2
 
 require (
 	github.com/alecthomas/chroma/v2 v2.23.1
