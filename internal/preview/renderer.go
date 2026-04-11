@@ -58,9 +58,14 @@ func RenderCached(path string, width int) (string, error) {
 func renderWithCache(path string, width int, renderer Renderer) (string, error) {
 	key := makeCacheKey(path, width)
 
+	// Read cache under RLock. We copy content+modTime under the lock to avoid
+	// reading a partially-evicted entry. Note: between releasing RLock and
+	// acquiring Lock below, another goroutine may also miss the cache and
+	// render the same file. This is harmless since renders are idempotent —
+	// both goroutines produce identical output and the second write simply
+	// overwrites the first with the same content.
 	cacheMu.RLock()
 	if entry, ok := cache[key]; ok {
-		// Copy content under lock to avoid TOCTOU race
 		cachedContent := entry.content
 		cachedModTime := entry.modTime
 		cacheMu.RUnlock()

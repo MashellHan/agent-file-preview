@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -18,6 +19,7 @@ func DataDir() string {
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: cannot determine home directory: %v; using current directory\n", err)
 		return filepath.Join(".", ConfigDir)
 	}
 	return filepath.Join(home, ConfigDir)
