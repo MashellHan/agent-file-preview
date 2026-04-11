@@ -12,6 +12,7 @@ var (
 	Gray   = lipgloss.Color("#626262")
 	White  = lipgloss.Color("#FAFAFA")
 	Dim    = lipgloss.Color("#888888")
+	Cyan   = lipgloss.Color("#00CED1")
 	BgDark = lipgloss.Color("#1E1E2E")
 
 	TitleStyle = lipgloss.NewStyle().

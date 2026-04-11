@@ -33,6 +33,8 @@ type Model struct {
 	lastPath       string
 	confirmUntrack bool
 	untrackPath    string
+	showInfo       bool
+	showDiff       bool
 }
 
 type refreshMsg struct{}
@@ -218,10 +220,30 @@ func (m Model) handleListKey(key string) (tea.Model, tea.Cmd) {
 		return m, m.updatePreview()
 	case "o":
 		return m, m.openFile()
+	case "O":
+		return m, m.revealInFileManager()
 	case "c":
 		return m, m.copyPath()
 	case "y":
 		return m, m.copyContent()
+	case "i":
+		m.showInfo = !m.showInfo
+		if m.showInfo {
+			m.showDiff = false
+			m.lastPath = "" // force re-render
+			return m, m.showFileInfo()
+		}
+		m.lastPath = ""
+		return m, m.updatePreview()
+	case "D":
+		m.showDiff = !m.showDiff
+		if m.showDiff {
+			m.showInfo = false
+			m.lastPath = "" // force re-render
+			return m, m.showGitDiff()
+		}
+		m.lastPath = ""
+		return m, m.updatePreview()
 	case "x":
 		f, ok := m.fileList.selectedFile()
 		if ok {
@@ -297,6 +319,8 @@ func (m *Model) updatePreview() tea.Cmd {
 	}
 	if f.Path != m.lastPath {
 		m.lastPath = f.Path
+		m.showInfo = false
+		m.showDiff = false
 		return m.previewPane.renderFile(f.Path)
 	}
 	return nil
@@ -423,6 +447,281 @@ func writeToClipboard(data []byte) error {
 		return fmt.Errorf("close pipe: %w", err)
 	}
 	return cmd.Wait()
+}
+
+// revealInFileManager opens the OS file manager with the file highlighted.
+func (m Model) revealInFileManager() tea.Cmd {
+	f, ok := m.fileList.selectedFile()
+	if !ok {
+		return nil
+	}
+	path := f.Path
+	return func() tea.Msg {
+		if err := revealInOS(path); err != nil {
+			return flashMsg{text: "Reveal failed: " + err.Error()}
+		}
+		return flashMsg{text: "Revealed " + filepath.Base(path)}
+	}
+}
+
+// revealInOS reveals a file in the OS file manager with the file highlighted.
+func revealInOS(path string) error {
+	var cmd *exec.Cmd
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		if info.IsDir() {
+			cmd = exec.Command("open", path)
+		} else {
+			cmd = exec.Command("open", "-R", path) // reveal in Finder
+		}
+	case "linux":
+		cmd = exec.Command("xdg-open", filepath.Dir(path))
+	case "windows":
+		if info.IsDir() {
+			cmd = exec.Command("explorer", path)
+		} else {
+			cmd = exec.Command("explorer", "/select,", path)
+		}
+	default:
+		cmd = exec.Command("open", path)
+	}
+	return cmd.Run()
+}
+
+// showFileInfo renders file metadata in the preview pane.
+func (m *Model) showFileInfo() tea.Cmd {
+	f, ok := m.fileList.selectedFile()
+	if !ok {
+		return nil
+	}
+	path := f.Path
+	source := f.Source
+	addedAt := f.AddedAt
+	width := m.previewPane.width - 2
+
+	return func() tea.Msg {
+		content := renderFileInfo(path, source, addedAt, width)
+		return renderDoneMsg{path: path, content: content}
+	}
+}
+
+// renderFileInfo builds a metadata string for a file.
+func renderFileInfo(path, source, addedAt string, width int) string {
+	var sb strings.Builder
+
+	labelStyle := lipgloss.NewStyle().Bold(true).Foreground(Cyan)
+	valueStyle := lipgloss.NewStyle().Foreground(White)
+	dimStyle := lipgloss.NewStyle().Foreground(Dim)
+
+	info, err := os.Stat(path)
+	if err != nil {
+		return lipgloss.NewStyle().Foreground(Red).Render("Error: " + err.Error())
+	}
+
+	ft := preview.Detect(path)
+	icon := fileIcon(ft.String())
+
+	sb.WriteString(lipgloss.NewStyle().Bold(true).Foreground(Purple).Render("  File Information") + "\n")
+	sb.WriteString(dimStyle.Render(strings.Repeat("─", min(width, 50))) + "\n\n")
+
+	fields := []struct {
+		label string
+		value string
+	}{
+		{"Path", path},
+		{"Name", filepath.Base(path)},
+		{"Type", icon + " " + ft.String()},
+		{"Size", formatFileSize(info.Size())},
+		{"Modified", formatRelativeTime(info.ModTime()) + dimStyle.Render(" ("+info.ModTime().Format("2006-01-02 15:04:05")+")")},
+		{"Source", source},
+		{"Added", addedAt},
+	}
+
+	// Line count for text files
+	if ft != preview.TypeBinary && ft != preview.TypeImage && ft != preview.TypeDirectory {
+		if data, err := os.ReadFile(path); err == nil {
+			lineCount := strings.Count(string(data), "\n") + 1
+			wordCount := len(strings.Fields(string(data)))
+			fields = append(fields, struct {
+				label string
+				value string
+			}{"Lines", fmt.Sprintf("%d lines, %d words", lineCount, wordCount)})
+		}
+	}
+
+	// Git status
+	gitStatus := getGitStatus(path)
+	if gitStatus != "" {
+		fields = append(fields, struct {
+			label string
+			value string
+		}{"Git", gitStatus})
+	}
+
+	for _, f := range fields {
+		sb.WriteString(fmt.Sprintf("  %s  %s\n",
+			labelStyle.Width(10).Render(f.label+":"),
+			valueStyle.Render(f.value)))
+	}
+
+	return sb.String()
+}
+
+// formatRelativeTime formats a time as relative duration (e.g., "2 minutes ago").
+func formatRelativeTime(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		m := int(d.Minutes())
+		if m == 1 {
+			return "1 minute ago"
+		}
+		return fmt.Sprintf("%d minutes ago", m)
+	case d < 24*time.Hour:
+		h := int(d.Hours())
+		if h == 1 {
+			return "1 hour ago"
+		}
+		return fmt.Sprintf("%d hours ago", h)
+	default:
+		days := int(d.Hours() / 24)
+		if days == 1 {
+			return "1 day ago"
+		}
+		return fmt.Sprintf("%d days ago", days)
+	}
+}
+
+// getGitStatus returns the git status of a file.
+func getGitStatus(path string) string {
+	dir := filepath.Dir(path)
+	cmd := exec.Command("git", "-C", dir, "status", "--porcelain", "--", filepath.Base(path))
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	status := strings.TrimSpace(string(out))
+	if status == "" {
+		return "clean"
+	}
+	// Parse git status codes
+	switch {
+	case strings.HasPrefix(status, "??"):
+		return "untracked"
+	case strings.HasPrefix(status, "M") || strings.HasPrefix(status, " M"):
+		// Get diff stats
+		diffCmd := exec.Command("git", "-C", dir, "diff", "--numstat", "--", filepath.Base(path))
+		diffOut, err := diffCmd.Output()
+		if err != nil {
+			return "modified"
+		}
+		parts := strings.Fields(strings.TrimSpace(string(diffOut)))
+		if len(parts) >= 2 {
+			return fmt.Sprintf("modified (+%s, -%s)", parts[0], parts[1])
+		}
+		return "modified"
+	case strings.HasPrefix(status, "A"):
+		return "added"
+	case strings.HasPrefix(status, "D"):
+		return "deleted"
+	case strings.HasPrefix(status, "R"):
+		return "renamed"
+	default:
+		return strings.TrimSpace(status[:2])
+	}
+}
+
+// showGitDiff renders git diff of the selected file in the preview pane.
+func (m *Model) showGitDiff() tea.Cmd {
+	f, ok := m.fileList.selectedFile()
+	if !ok {
+		return nil
+	}
+	path := f.Path
+	width := m.previewPane.width - 2
+
+	return func() tea.Msg {
+		content := renderGitDiff(path, width)
+		return renderDoneMsg{path: path, content: content}
+	}
+}
+
+// renderGitDiff runs git diff and returns a styled diff view.
+func renderGitDiff(path string, width int) string {
+	dir := filepath.Dir(path)
+	name := filepath.Base(path)
+
+	// Check if file is tracked by git
+	checkCmd := exec.Command("git", "-C", dir, "ls-files", "--error-unmatch", name)
+	isTracked := checkCmd.Run() == nil
+
+	var cmd *exec.Cmd
+	if isTracked {
+		cmd = exec.Command("git", "-C", dir, "diff", "HEAD", "--", name)
+	} else {
+		cmd = exec.Command("git", "-C", dir, "diff", "--no-index", "/dev/null", path)
+	}
+
+	out, err := cmd.Output()
+	if err != nil {
+		// git diff returns exit code 1 when there are differences
+		if exitErr, ok := err.(*exec.ExitError); ok && len(exitErr.Stderr) == 0 && len(out) > 0 {
+			// This is fine — diff found differences
+		} else if len(out) == 0 {
+			return lipgloss.NewStyle().Foreground(Dim).Render("  No changes (file matches HEAD)")
+		}
+	}
+
+	if len(out) == 0 {
+		return lipgloss.NewStyle().Foreground(Dim).Render("  No changes (file matches HEAD)")
+	}
+
+	return formatDiffOutput(string(out), width)
+}
+
+// formatDiffOutput formats git diff output with colors.
+func formatDiffOutput(diff string, width int) string {
+	var sb strings.Builder
+
+	addStyle := lipgloss.NewStyle().Foreground(Green)
+	delStyle := lipgloss.NewStyle().Foreground(Red)
+	hunkStyle := lipgloss.NewStyle().Foreground(Cyan).Bold(true)
+	headerStyle := lipgloss.NewStyle().Foreground(Purple).Bold(true)
+	dimStyle := lipgloss.NewStyle().Foreground(Dim)
+
+	sb.WriteString(headerStyle.Render("  GIT DIFF") + "\n")
+	sb.WriteString(dimStyle.Render(strings.Repeat("─", min(width, 50))) + "\n")
+
+	lines := strings.Split(diff, "\n")
+	for _, line := range lines {
+		if len(line) > width && width > 0 {
+			line = line[:width]
+		}
+		switch {
+		case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
+			sb.WriteString(dimStyle.Render(line) + "\n")
+		case strings.HasPrefix(line, "@@"):
+			sb.WriteString(hunkStyle.Render(line) + "\n")
+		case strings.HasPrefix(line, "+"):
+			sb.WriteString(addStyle.Render(line) + "\n")
+		case strings.HasPrefix(line, "-"):
+			sb.WriteString(delStyle.Render(line) + "\n")
+		case strings.HasPrefix(line, "diff "):
+			sb.WriteString(headerStyle.Render(line) + "\n")
+		case strings.HasPrefix(line, "index "):
+			sb.WriteString(dimStyle.Render(line) + "\n")
+		default:
+			sb.WriteString(line + "\n")
+		}
+	}
+
+	return sb.String()
 }
 
 func (m Model) View() string {
