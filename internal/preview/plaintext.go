@@ -2,14 +2,13 @@ package preview
 
 import (
 	"fmt"
-	"os"
 	"strings"
 )
 
 type PlainTextRenderer struct{}
 
 func (r *PlainTextRenderer) Render(path string, width int) (string, error) {
-	data, err := os.ReadFile(path)
+	data, truncated, err := readFileLimited(path)
 	if err != nil {
 		return "", err
 	}
@@ -17,7 +16,7 @@ func (r *PlainTextRenderer) Render(path string, width int) (string, error) {
 	lines := strings.Split(string(data), "\n")
 	if len(lines) > 10000 {
 		lines = lines[:10000]
-		lines = append(lines, "... (truncated)")
+		lines = append(lines, "... (truncated at 10000 lines)")
 	}
 
 	gutterWidth := 3
@@ -32,6 +31,9 @@ func (r *PlainTextRenderer) Render(path string, width int) (string, error) {
 	var sb strings.Builder
 	for i, line := range lines {
 		fmt.Fprintf(&sb, format, i+1, line)
+	}
+	if truncated {
+		sb.WriteString("\n... (file truncated at 10MB)")
 	}
 	return sb.String(), nil
 }

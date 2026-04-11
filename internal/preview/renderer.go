@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"fmt"
 	"sync"
 	"time"
 )
@@ -9,6 +10,15 @@ const maxCacheEntries = 50
 
 type Renderer interface {
 	Render(path string, width int) (string, error)
+}
+
+type cacheKey struct {
+	path  string
+	width int
+}
+
+func makeCacheKey(path string, width int) string {
+	return fmt.Sprintf("%s:%d", path, width)
 }
 
 type cachedEntry struct {
@@ -50,12 +60,18 @@ func RenderCached(path string, width int) (string, error) {
 }
 
 func renderWithCache(path string, width int, renderer Renderer) (string, error) {
+	key := makeCacheKey(path, width)
+
 	cacheMu.RLock()
-	if entry, ok := cache[path]; ok {
+	if entry, ok := cache[key]; ok {
+		// Copy content under lock to avoid TOCTOU race
+		cachedContent := entry.content
+		cachedModTime := entry.modTime
 		cacheMu.RUnlock()
+
 		info, err := statFile(path)
-		if err == nil && info.ModTime().Equal(entry.modTime) {
-			return entry.content, nil
+		if err == nil && info.ModTime().Equal(cachedModTime) {
+			return cachedContent, nil
 		}
 	} else {
 		cacheMu.RUnlock()
@@ -73,10 +89,19 @@ func renderWithCache(path string, width int, renderer Renderer) (string, error) 
 	}
 
 	cacheMu.Lock()
-	if _, exists := cache[path]; !exists {
-		cacheOrder = append(cacheOrder, path)
+	if _, exists := cache[key]; !exists {
+		cacheOrder = append(cacheOrder, key)
+	} else {
+		// Move to end for LRU ordering
+		for i, k := range cacheOrder {
+			if k == key {
+				cacheOrder = append(cacheOrder[:i], cacheOrder[i+1:]...)
+				cacheOrder = append(cacheOrder, key)
+				break
+			}
+		}
 	}
-	cache[path] = cachedEntry{content: content, modTime: modTime}
+	cache[key] = cachedEntry{content: content, modTime: modTime}
 	for len(cache) > maxCacheEntries && len(cacheOrder) > 0 {
 		oldest := cacheOrder[0]
 		cacheOrder = cacheOrder[1:]

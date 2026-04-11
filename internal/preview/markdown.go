@@ -1,7 +1,6 @@
 package preview
 
 import (
-	"os"
 	"sync"
 
 	"github.com/charmbracelet/glamour"
@@ -36,7 +35,7 @@ func getGlamourRenderer(width int) (*glamour.TermRenderer, error) {
 }
 
 func (r *MarkdownRenderer) Render(path string, width int) (string, error) {
-	data, err := os.ReadFile(path)
+	data, truncated, err := readFileLimited(path)
 	if err != nil {
 		return "", err
 	}
@@ -46,5 +45,13 @@ func (r *MarkdownRenderer) Render(path string, width int) (string, error) {
 		return "", err
 	}
 
-	return renderer.Render(string(data))
+	result, err := renderer.Render(string(data))
+	if err != nil {
+		return "", err
+	}
+
+	if truncated {
+		result += "\n\n... (file truncated at 10MB)"
+	}
+	return result, nil
 }

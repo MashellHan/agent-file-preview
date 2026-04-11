@@ -2,8 +2,11 @@ package preview
 
 import (
 	"fmt"
+	"io"
 	"os"
 )
+
+const maxFileSize = 10 * 1024 * 1024 // 10MB
 
 func formatSize(bytes int64) string {
 	const (
@@ -25,4 +28,26 @@ func formatSize(bytes int64) string {
 
 func statFile(path string) (os.FileInfo, error) {
 	return os.Stat(path)
+}
+
+// readFileLimited reads a file up to maxFileSize bytes.
+// Returns the data and whether the file was truncated.
+func readFileLimited(path string) ([]byte, bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+
+	truncated := info.Size() > maxFileSize
+	data, err := io.ReadAll(io.LimitReader(f, maxFileSize))
+	if err != nil {
+		return nil, false, err
+	}
+	return data, truncated, nil
 }

@@ -28,7 +28,6 @@ type Model struct {
 	previewPane    previewPaneModel
 	focus          focusPane
 	flash          string
-	flashTimer     *time.Timer
 	width          int
 	height         int
 	lastPath       string
@@ -182,7 +181,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		default:
-			if len(key) == 1 {
+			if len([]rune(key)) == 1 {
 				m.fileList.filter += key
 				m.fileList.cursor = 0
 				m.updatePreview()
@@ -215,8 +214,8 @@ func (m Model) handleListKey(key string) (tea.Model, tea.Cmd) {
 	case "y":
 		return m, m.copyContent()
 	case "x":
-		f := m.fileList.selectedFile()
-		if f != nil {
+		f, ok := m.fileList.selectedFile()
+		if ok {
 			m.confirmUntrack = true
 			m.untrackPath = f.Path
 			m.flash = fmt.Sprintf("Untrack %s? (y/n)", filepath.Base(f.Path))
@@ -279,8 +278,8 @@ func (m *Model) updateLayout() {
 }
 
 func (m *Model) updatePreview() {
-	f := m.fileList.selectedFile()
-	if f == nil {
+	f, ok := m.fileList.selectedFile()
+	if !ok {
 		m.previewPane.setContent("", "No file selected")
 		return
 	}
@@ -291,108 +290,127 @@ func (m *Model) updatePreview() {
 }
 
 func (m *Model) showDirTree() {
-	f := m.fileList.selectedFile()
-	if f == nil {
+	f, ok := m.fileList.selectedFile()
+	if !ok {
 		return
 	}
 	m.lastPath = "" // force re-render
-	// Temporarily change to directory rendering
-	m.previewPane.currentPath = ""
-	m.previewPane.renderFile(f.Path)
+	// Show parent directory tree for the selected file
+	dirPath := filepath.Dir(f.Path)
+	if info, err := os.Stat(f.Path); err == nil && info.IsDir() {
+		dirPath = f.Path
+	}
+	m.previewPane.renderFileAs(dirPath, preview.TypeDirectory)
 }
 
 func (m Model) openFile() tea.Cmd {
-	f := m.fileList.selectedFile()
-	if f == nil {
+	f, ok := m.fileList.selectedFile()
+	if !ok {
 		return nil
 	}
+	path := f.Path
 	return func() tea.Msg {
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			cmd = exec.Command("open", f.Path)
-		case "linux":
-			cmd = exec.Command("xdg-open", f.Path)
-		case "windows":
-			cmd = exec.Command("cmd", "/c", "start", "", f.Path)
-		default:
-			cmd = exec.Command("open", f.Path)
-		}
-		if err := cmd.Run(); err != nil {
+		if err := openInOS(path); err != nil {
 			return flashMsg{text: "Error: " + err.Error()}
 		}
-		return flashMsg{text: "Opened " + f.Path}
+		return flashMsg{text: "Opened " + path}
 	}
 }
 
 func (m Model) copyPath() tea.Cmd {
-	f := m.fileList.selectedFile()
-	if f == nil {
+	f, ok := m.fileList.selectedFile()
+	if !ok {
 		return nil
 	}
+	path := f.Path
 	return func() tea.Msg {
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			cmd = exec.Command("pbcopy")
-		case "linux":
-			cmd = exec.Command("xclip", "-selection", "clipboard")
-		default:
-			cmd = exec.Command("pbcopy")
-		}
-		pipe, err := cmd.StdinPipe()
-		if err != nil {
+		if err := writeToClipboard([]byte(path)); err != nil {
 			return flashMsg{text: "Copy failed: " + err.Error()}
 		}
-		if err := cmd.Start(); err != nil {
-			return flashMsg{text: "Copy failed: " + err.Error()}
-		}
-		pipe.Write([]byte(f.Path))
-		pipe.Close()
-		cmd.Wait()
 		return flashMsg{text: "Copied!"}
 	}
 }
 
 func (m Model) copyContent() tea.Cmd {
-	f := m.fileList.selectedFile()
-	if f == nil {
+	f, ok := m.fileList.selectedFile()
+	if !ok {
 		return nil
 	}
+	path := f.Path
 	return func() tea.Msg {
-		ft := preview.Detect(f.Path)
+		ft := preview.Detect(path)
 		if ft == preview.TypeBinary || ft == preview.TypeImage {
 			return flashMsg{text: "Cannot copy binary content"}
 		}
 
-		data, err := os.ReadFile(f.Path)
+		const maxCopySize = 10 * 1024 * 1024 // 10MB
+		info, err := os.Stat(path)
+		if err != nil {
+			return flashMsg{text: "Read failed: " + err.Error()}
+		}
+		if info.Size() > maxCopySize {
+			return flashMsg{text: "File too large to copy (>10MB)"}
+		}
+
+		data, err := os.ReadFile(path)
 		if err != nil {
 			return flashMsg{text: "Read failed: " + err.Error()}
 		}
 
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			cmd = exec.Command("pbcopy")
-		case "linux":
-			cmd = exec.Command("xclip", "-selection", "clipboard")
-		default:
-			cmd = exec.Command("pbcopy")
-		}
-		pipe, err := cmd.StdinPipe()
-		if err != nil {
+		if err := writeToClipboard(data); err != nil {
 			return flashMsg{text: "Copy failed: " + err.Error()}
 		}
-		if err := cmd.Start(); err != nil {
-			return flashMsg{text: "Copy failed: " + err.Error()}
-		}
-		pipe.Write(data)
-		pipe.Close()
-		cmd.Wait()
 
 		lineCount := strings.Count(string(data), "\n") + 1
 		return flashMsg{text: fmt.Sprintf("Copied %d lines", lineCount)}
 	}
+}
+
+// openInOS opens a file or directory using the platform's default handler.
+func openInOS(path string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", path)
+	case "linux":
+		cmd = exec.Command("xdg-open", path)
+	case "windows":
+		cmd = exec.Command("cmd", "/c", "start", "", path)
+	default:
+		cmd = exec.Command("open", path)
+	}
+	return cmd.Run()
+}
+
+// writeToClipboard writes data to the system clipboard.
+func writeToClipboard(data []byte) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("pbcopy")
+	case "linux":
+		if os.Getenv("WAYLAND_DISPLAY") != "" {
+			cmd = exec.Command("wl-copy")
+		} else {
+			cmd = exec.Command("xclip", "-selection", "clipboard")
+		}
+	default:
+		cmd = exec.Command("pbcopy")
+	}
+	pipe, err := cmd.StdinPipe()
+	if err != nil {
+		return fmt.Errorf("stdin pipe: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start clipboard cmd: %w", err)
+	}
+	if _, err := pipe.Write(data); err != nil {
+		return fmt.Errorf("write to clipboard: %w", err)
+	}
+	if err := pipe.Close(); err != nil {
+		return fmt.Errorf("close pipe: %w", err)
+	}
+	return cmd.Wait()
 }
 
 func (m Model) View() string {

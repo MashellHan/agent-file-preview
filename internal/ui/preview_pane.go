@@ -63,6 +63,20 @@ func (m *previewPaneModel) renderFile(path string) {
 	m.setContent(path, content)
 }
 
+// renderFileAs renders a path with a forced file type (e.g., force directory tree view).
+func (m *previewPaneModel) renderFileAs(path string, ft preview.FileType) {
+	m.loading = true
+	m.currentPath = path
+
+	renderer := preview.GetRenderer(ft)
+	content, err := renderer.Render(path, m.width-2)
+	if err != nil {
+		m.setContent(path, lipgloss.NewStyle().Foreground(Red).Render("Error: "+err.Error()))
+		return
+	}
+	m.setContent(path, content)
+}
+
 func (m *previewPaneModel) renderHeader() string {
 	if m.currentPath == "" {
 		return lipgloss.NewStyle().Foreground(Dim).Render("No file selected")
@@ -103,8 +117,10 @@ func formatFileSize(size int64) string {
 		return fmt.Sprintf("%d B", size)
 	case size < 1024*1024:
 		return fmt.Sprintf("%.1f KB", float64(size)/1024)
-	default:
+	case size < 1024*1024*1024:
 		return fmt.Sprintf("%.1f MB", float64(size)/(1024*1024))
+	default:
+		return fmt.Sprintf("%.1f GB", float64(size)/(1024*1024*1024))
 	}
 }
 

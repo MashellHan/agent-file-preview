@@ -5,11 +5,14 @@ import (
 	"os"
 	"strings"
 
+	"github.com/MashellHan/agent-file-preview/internal/preview"
 	"github.com/MashellHan/agent-file-preview/internal/tracker"
 	"github.com/MashellHan/agent-file-preview/internal/ui"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
+
+var version = "dev" // overridden by: -ldflags "-X main.version=v1.2.3"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -27,7 +30,7 @@ func main() {
 		if os.Getenv("TOOL_INPUT_FILE_PATH") != "" {
 			source = "hook"
 		}
-		if err := tracker.Add(os.Args[2], source); err != nil {
+		if err := tracker.Add(os.Args[2], source, preview.Detect(os.Args[2]).String()); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
@@ -62,7 +65,7 @@ func main() {
 	case "help", "--help", "-h":
 		printHelp()
 	case "version", "--version", "-v":
-		fmt.Println("agent-file-preview v0.1.0")
+		fmt.Printf("agent-file-preview %s\n", version)
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", os.Args[1])
 		printHelp()

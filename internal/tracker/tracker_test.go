@@ -17,7 +17,7 @@ func TestAdd_NewFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Add(testFile, "manual"); err != nil {
+	if err := Add(testFile, "manual", "markdown"); err != nil {
 		t.Fatalf("Add failed: %v", err)
 	}
 
@@ -49,10 +49,10 @@ func TestAdd_Duplicate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Add(testFile, "manual"); err != nil {
+	if err := Add(testFile, "manual", "code"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Add(testFile, "hook"); err != nil {
+	if err := Add(testFile, "hook", "code"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -74,7 +74,7 @@ func TestAdd_ResolvesAbsolutePath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Add(testFile, "manual"); err != nil {
+	if err := Add(testFile, "manual", "plaintext"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -99,7 +99,7 @@ func TestClear(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Add(testFile, "manual"); err != nil {
+	if err := Add(testFile, "manual", "markdown"); err != nil {
 		t.Fatal(err)
 	}
 	if err := Clear(); err != nil {
@@ -124,8 +124,8 @@ func TestRemove(t *testing.T) {
 	os.WriteFile(f1, []byte("# A"), 0644)
 	os.WriteFile(f2, []byte("package b"), 0644)
 
-	Add(f1, "manual")
-	Add(f2, "manual")
+	Add(f1, "manual", "markdown")
+	Add(f2, "manual", "code")
 
 	if err := Remove(f1); err != nil {
 		t.Fatal(err)

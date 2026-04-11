@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/MashellHan/agent-file-preview/internal/config"
-	"github.com/MashellHan/agent-file-preview/internal/preview"
 )
 
 type TrackedFile struct {
@@ -90,7 +89,7 @@ func withLock(fn func() error) error {
 	return fn()
 }
 
-func Add(path string, source string) error {
+func Add(path string, source string, fileType string) error {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("resolve path: %w", err)
@@ -114,7 +113,10 @@ func Add(path string, source string) error {
 			size = info.Size()
 		}
 
-		ft := preview.Detect(absPath).String()
+		ft := fileType
+		if ft == "" {
+			ft = "unknown"
+		}
 
 		files = append(files, TrackedFile{
 			Path:     absPath,

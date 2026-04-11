@@ -3,7 +3,6 @@ package preview
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -19,7 +18,7 @@ const maxCodeLines = 10000
 type CodeRenderer struct{}
 
 func (r *CodeRenderer) Render(path string, width int) (string, error) {
-	data, err := os.ReadFile(path)
+	data, truncated, err := readFileLimited(path)
 	if err != nil {
 		return "", err
 	}
@@ -52,6 +51,10 @@ func (r *CodeRenderer) Render(path string, width int) (string, error) {
 	result := buf.String()
 	result = truncateLines(result, maxCodeLines)
 	result = addLineNumbers(result)
+
+	if truncated {
+		result += "\n\n... (file truncated at 10MB)"
+	}
 
 	return result, nil
 }

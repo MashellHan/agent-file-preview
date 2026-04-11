@@ -46,12 +46,12 @@ func (m *fileListModel) filteredFiles() []tracker.TrackedFile {
 	return result
 }
 
-func (m *fileListModel) selectedFile() *tracker.TrackedFile {
+func (m *fileListModel) selectedFile() (tracker.TrackedFile, bool) {
 	files := m.filteredFiles()
 	if m.cursor >= 0 && m.cursor < len(files) {
-		return &files[m.cursor]
+		return files[m.cursor], true
 	}
-	return nil
+	return tracker.TrackedFile{}, false
 }
 
 func (m *fileListModel) moveUp() {
