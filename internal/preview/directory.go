@@ -71,7 +71,9 @@ func renderTree(sb *strings.Builder, dir string, prefix string, depth int, count
 			if isLast {
 				newPrefix = prefix + "    "
 			}
-			renderTree(sb, filepath.Join(dir, entry.Name()), newPrefix, depth+1, count)
+			if err := renderTree(sb, filepath.Join(dir, entry.Name()), newPrefix, depth+1, count); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

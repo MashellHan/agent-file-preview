@@ -153,3 +153,47 @@ func TestGetRenderer(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatSize(t *testing.T) {
+	tests := []struct {
+		bytes    int64
+		expected string
+	}{
+		{0, "0 B"},
+		{500, "500 B"},
+		{1024, "1.0 KB"},
+		{1536, "1.5 KB"},
+		{1048576, "1.0 MB"},
+		{1073741824, "1.0 GB"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.expected, func(t *testing.T) {
+			result := formatSize(tt.bytes)
+			if result != tt.expected {
+				t.Errorf("formatSize(%d) = %s, want %s", tt.bytes, result, tt.expected)
+			}
+		})
+	}
+}
+
+func TestRenderCached_DifferentWidths(t *testing.T) {
+	ClearCache()
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "test.txt")
+	os.WriteFile(path, []byte("hello world"), 0644)
+
+	r1, err := RenderCached(path, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r2, err := RenderCached(path, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Both should succeed even though they use different widths
+	if r1 == "" || r2 == "" {
+		t.Error("expected non-empty results for both widths")
+	}
+}

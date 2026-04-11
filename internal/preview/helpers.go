@@ -26,10 +26,6 @@ func formatSize(bytes int64) string {
 	}
 }
 
-func statFile(path string) (os.FileInfo, error) {
-	return os.Stat(path)
-}
-
 // readFileLimited reads a file up to maxFileSize bytes.
 // Returns the data and whether the file was truncated.
 func readFileLimited(path string) ([]byte, bool, error) {

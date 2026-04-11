@@ -122,14 +122,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.previewPane.setContent(msg.path, msg.content)
 			}
-		} else {
-			// Stale render for a path we navigated away from — ensure loading is cleared
-			// if no other render is pending for the current path.
-			if m.previewPane.loading && m.previewPane.currentPath != msg.path {
-				// A newer renderFile call will handle the current path;
-				// this stale msg is safely discarded.
-			}
 		}
+		// Stale render for a different path is safely discarded.
+		// loading is cleared by the next renderFile/setContent call for the current path.
 		return m, nil
 
 	case tea.KeyMsg:

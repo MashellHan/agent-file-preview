@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // hookEntry represents a single hook command.
@@ -47,17 +48,7 @@ func containsHook(settings map[string]interface{}) bool {
 		return false
 	}
 	data, _ := json.Marshal(hooks)
-	s := string(data)
-	return len(s) > 0 && contains(s, hookBinary)
-}
-
-func contains(s, substr string) bool {
-	for i := 0; i+len(substr) <= len(s); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
+	return strings.Contains(string(data), hookBinary)
 }
 
 // Install adds the PostToolUse hook to Claude Code settings.json.
@@ -172,7 +163,7 @@ func Uninstall() error {
 	var filtered []interface{}
 	for _, entry := range postToolUse {
 		raw, _ := json.Marshal(entry)
-		if !contains(string(raw), hookBinary) {
+		if !strings.Contains(string(raw), hookBinary) {
 			filtered = append(filtered, entry)
 		}
 	}

@@ -292,21 +292,6 @@ func TestInstall_NoSettingsDir(t *testing.T) {
 	}
 }
 
-func TestContains_EdgeCases(t *testing.T) {
-	if contains("", "test") {
-		t.Error("empty string should not contain 'test'")
-	}
-	if !contains("test", "test") {
-		t.Error("'test' should contain 'test'")
-	}
-	if contains("tes", "test") {
-		t.Error("'tes' should not contain 'test'")
-	}
-	if !contains("abtestcd", "test") {
-		t.Error("'abtestcd' should contain 'test'")
-	}
-}
-
 func TestInstall_ExistingPostToolUse(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)

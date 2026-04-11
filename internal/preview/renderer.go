@@ -2,6 +2,7 @@ package preview
 
 import (
 	"fmt"
+	"os"
 	"sync"
 	"time"
 )
@@ -10,11 +11,6 @@ const maxCacheEntries = 50
 
 type Renderer interface {
 	Render(path string, width int) (string, error)
-}
-
-type cacheKey struct {
-	path  string
-	width int
 }
 
 func makeCacheKey(path string, width int) string {
@@ -69,7 +65,7 @@ func renderWithCache(path string, width int, renderer Renderer) (string, error) 
 		cachedModTime := entry.modTime
 		cacheMu.RUnlock()
 
-		info, err := statFile(path)
+		info, err := os.Stat(path)
 		if err == nil && info.ModTime().Equal(cachedModTime) {
 			return cachedContent, nil
 		}
@@ -82,7 +78,7 @@ func renderWithCache(path string, width int, renderer Renderer) (string, error) 
 		return "", err
 	}
 
-	info, _ := statFile(path)
+	info, _ := os.Stat(path)
 	var modTime time.Time
 	if info != nil {
 		modTime = info.ModTime()
