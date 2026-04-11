@@ -9,7 +9,16 @@ import (
 	"github.com/MashellHan/agent-file-preview/internal/preview"
 	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/lipgloss"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
+
+// renderDoneMsg carries the result of async file rendering.
+type renderDoneMsg struct {
+	path    string
+	content string
+	err     error
+}
 
 type previewPaneModel struct {
 	viewport    viewport.Model
