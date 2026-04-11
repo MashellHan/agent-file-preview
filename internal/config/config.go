@@ -11,7 +11,11 @@ const (
 	ConfigDir    = ".agent-file-preview"
 )
 
+// DataDir returns the data directory, respecting XDG_DATA_HOME if set.
 func DataDir() string {
+	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+		return filepath.Join(xdg, AppName)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return filepath.Join(".", ConfigDir)
@@ -25,4 +29,13 @@ func TrackingPath() string {
 
 func EnsureDataDir() error {
 	return os.MkdirAll(DataDir(), 0755)
+}
+
+// CodeTheme returns the syntax highlighting theme.
+// Defaults to "monokai", overridable via AFP_THEME env var.
+func CodeTheme() string {
+	if theme := os.Getenv("AFP_THEME"); theme != "" {
+		return theme
+	}
+	return "monokai"
 }

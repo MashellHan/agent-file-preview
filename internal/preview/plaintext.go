@@ -20,9 +20,18 @@ func (r *PlainTextRenderer) Render(path string, width int) (string, error) {
 		lines = append(lines, "... (truncated)")
 	}
 
+	gutterWidth := 3
+	switch {
+	case len(lines) >= 10000:
+		gutterWidth = 5
+	case len(lines) >= 1000:
+		gutterWidth = 4
+	}
+	format := fmt.Sprintf("%%%dd │ %%s\n", gutterWidth)
+
 	var sb strings.Builder
 	for i, line := range lines {
-		fmt.Fprintf(&sb, "%4d │ %s\n", i+1, line)
+		fmt.Fprintf(&sb, format, i+1, line)
 	}
 	return sb.String(), nil
 }

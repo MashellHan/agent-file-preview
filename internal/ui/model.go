@@ -24,16 +24,16 @@ const (
 )
 
 type Model struct {
-	fileList        fileListModel
-	previewPane     previewPaneModel
-	focus           focusPane
-	flash           string
-	flashTimer      *time.Timer
-	width           int
-	height          int
-	lastPath        string
-	confirmUntrack  bool
-	untrackPath     string
+	fileList       fileListModel
+	previewPane    previewPaneModel
+	focus          focusPane
+	flash          string
+	flashTimer     *time.Timer
+	width          int
+	height         int
+	lastPath       string
+	confirmUntrack bool
+	untrackPath    string
 }
 
 type refreshMsg struct{}

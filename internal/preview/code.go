@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/MashellHan/agent-file-preview/internal/config"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
 	"github.com/alecthomas/chroma/v2/lexers"
@@ -35,7 +36,7 @@ func (r *CodeRenderer) Render(path string, width int) (string, error) {
 	}
 	lexer = chroma.Coalesce(lexer)
 
-	style := styles.Get("monokai")
+	style := styles.Get(config.CodeTheme())
 	formatter := formatters.Get("terminal256")
 
 	iterator, err := lexer.Tokenise(nil, content)
