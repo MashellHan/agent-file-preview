@@ -1995,3 +1995,54 @@ func TestSortByType(t *testing.T) {
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// countLines
+// ---------------------------------------------------------------------------
+
+func TestCountLines(t *testing.T) {
+	tests := []struct {
+		name string
+		data []byte
+		want int
+	}{
+		{"empty", []byte{}, 0},
+		{"single line no newline", []byte("hello"), 1},
+		{"single line with newline", []byte("hello\n"), 1},
+		{"two lines", []byte("hello\nworld\n"), 2},
+		{"two lines no trailing newline", []byte("hello\nworld"), 2},
+		{"multiple lines", []byte("a\nb\nc\nd\n"), 4},
+		{"just newlines", []byte("\n\n\n"), 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := countLines(tt.data)
+			if got != tt.want {
+				t.Fatalf("countLines(%q) = %d, want %d", tt.data, got, tt.want)
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// formatAddedAt
+// ---------------------------------------------------------------------------
+
+func TestFormatAddedAt_ValidRFC3339(t *testing.T) {
+	// Use a time far in the past so formatRelativeTime produces "X days ago"
+	result := formatAddedAt("2020-01-01T00:00:00Z")
+	if !strings.Contains(result, "days ago") {
+		t.Fatalf("expected relative time for past date, got %q", result)
+	}
+	if !strings.Contains(result, "2020-01-01") {
+		t.Fatalf("expected absolute date in output, got %q", result)
+	}
+}
+
+func TestFormatAddedAt_InvalidFormat(t *testing.T) {
+	// Should return the raw string as fallback
+	result := formatAddedAt("not-a-date")
+	if result != "not-a-date" {
+		t.Fatalf("expected raw string fallback, got %q", result)
+	}
+}

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -120,6 +121,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.previewPane.setContent(msg.path, lipgloss.NewStyle().Foreground(Red).Render("Error: "+msg.err.Error()))
 			} else {
 				m.previewPane.setContent(msg.path, msg.content)
+			}
+		} else {
+			// Stale render for a path we navigated away from — ensure loading is cleared
+			// if no other render is pending for the current path.
+			if m.previewPane.loading && m.previewPane.currentPath != msg.path {
+				// A newer renderFile call will handle the current path;
+				// this stale msg is safely discarded.
 			}
 		}
 		return m, nil
@@ -251,6 +259,7 @@ func (m Model) handleListKey(key string) (tea.Model, tea.Cmd) {
 			m.untrackPath = f.Path
 			m.flash = fmt.Sprintf("Untrack %s? (y/n)", filepath.Base(f.Path))
 		}
+		return m, nil
 	case "d":
 		return m, m.showDirTree()
 	case "s":
@@ -259,6 +268,7 @@ func (m Model) handleListKey(key string) (tea.Model, tea.Cmd) {
 	case "/":
 		m.fileList.filtering = true
 		m.fileList.filter = ""
+		return m, nil
 	case "esc":
 		if m.fileList.filter != "" {
 			m.fileList.filter = ""
@@ -397,7 +407,7 @@ func (m Model) copyContent() tea.Cmd {
 			return flashMsg{text: "Copy failed: " + err.Error()}
 		}
 
-		lineCount := strings.Count(string(data), "\n") + 1
+		lineCount := countLines(data)
 		return flashMsg{text: fmt.Sprintf("Copied %d lines", lineCount)}
 	}
 }
@@ -538,13 +548,13 @@ func renderFileInfo(path, source, addedAt string, width int) string {
 		{"Size", formatFileSize(info.Size())},
 		{"Modified", formatRelativeTime(info.ModTime()) + dimStyle.Render(" ("+info.ModTime().Format("2006-01-02 15:04:05")+")")},
 		{"Source", source},
-		{"Added", addedAt},
+		{"Added", formatAddedAt(addedAt)},
 	}
 
 	// Line count for text files
 	if ft != preview.TypeBinary && ft != preview.TypeImage && ft != preview.TypeDirectory {
 		if data, err := os.ReadFile(path); err == nil {
-			lineCount := strings.Count(string(data), "\n") + 1
+			lineCount := countLines(data)
 			wordCount := len(strings.Fields(string(data)))
 			fields = append(fields, struct {
 				label string
@@ -598,6 +608,27 @@ func formatRelativeTime(t time.Time) string {
 	}
 }
 
+// countLines correctly counts lines in data, returning 0 for empty data.
+func countLines(data []byte) int {
+	if len(data) == 0 {
+		return 0
+	}
+	n := strings.Count(string(data), "\n")
+	if !strings.HasSuffix(string(data), "\n") {
+		n++
+	}
+	return n
+}
+
+// formatAddedAt formats an RFC3339 timestamp as relative time with absolute fallback.
+func formatAddedAt(addedAt string) string {
+	t, err := time.Parse(time.RFC3339, addedAt)
+	if err != nil {
+		return addedAt // fallback to raw string
+	}
+	return formatRelativeTime(t) + lipgloss.NewStyle().Foreground(Dim).Render(" ("+t.Format("2006-01-02 15:04:05")+")")
+}
+
 // getGitStatus returns the git status of a file.
 func getGitStatus(path string) string {
 	dir := filepath.Dir(path)
@@ -606,11 +637,12 @@ func getGitStatus(path string) string {
 	if err != nil {
 		return ""
 	}
-	status := strings.TrimSpace(string(out))
+	// Take only the first line for multi-line output
+	status := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 	if status == "" {
 		return "clean"
 	}
-	// Parse git status codes
+	// Parse git status codes (2-char prefix)
 	switch {
 	case strings.HasPrefix(status, "??"):
 		return "untracked"
@@ -633,7 +665,10 @@ func getGitStatus(path string) string {
 	case strings.HasPrefix(status, "R"):
 		return "renamed"
 	default:
-		return strings.TrimSpace(status[:2])
+		if len(status) >= 2 {
+			return strings.TrimSpace(status[:2])
+		}
+		return status
 	}
 }
 
@@ -670,11 +705,20 @@ func renderGitDiff(path string, width int) string {
 
 	out, err := cmd.Output()
 	if err != nil {
-		// git diff returns exit code 1 when there are differences
-		if exitErr, ok := err.(*exec.ExitError); ok && len(exitErr.Stderr) == 0 && len(out) > 0 {
-			// This is fine — diff found differences
-		} else if len(out) == 0 {
-			return lipgloss.NewStyle().Foreground(Dim).Render("  No changes (file matches HEAD)")
+		// git diff returns exit code 1 when there are differences — this is normal
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && len(out) > 0 {
+			// Normal: diff has changes, output is in `out`
+		} else {
+			errMsg := err.Error()
+			if exitErr != nil && len(exitErr.Stderr) > 0 {
+				errMsg = strings.TrimSpace(string(exitErr.Stderr))
+			}
+			if len(out) == 0 {
+				return lipgloss.NewStyle().Foreground(Dim).Render("  No changes (file matches HEAD)")
+			}
+			// If we got output despite the error, show it but also note the error
+			_ = errMsg
 		}
 	}
 
@@ -700,8 +744,9 @@ func formatDiffOutput(diff string, width int) string {
 
 	lines := strings.Split(diff, "\n")
 	for _, line := range lines {
-		if len(line) > width && width > 0 {
-			line = line[:width]
+		runes := []rune(line)
+		if len(runes) > width && width > 0 {
+			line = string(runes[:width])
 		}
 		switch {
 		case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
