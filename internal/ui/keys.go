@@ -13,6 +13,7 @@ var globalKeys = []keyBinding{
 	{"c", "copy path"},
 	{"y", "copy content"},
 	{"x", "untrack"},
+	{"s", "sort"},
 	{"d", "dir tree"},
 	{"/", "filter"},
 	{"r", "refresh"},

@@ -3,11 +3,37 @@ package ui
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/MashellHan/agent-file-preview/internal/tracker"
 	"github.com/charmbracelet/lipgloss"
 )
+
+type sortMode int
+
+const (
+	sortByName sortMode = iota
+	sortByModified
+	sortByType
+	sortBySize
+	sortModeCount // sentinel for cycling
+)
+
+func (s sortMode) String() string {
+	switch s {
+	case sortByName:
+		return "name"
+	case sortByModified:
+		return "modified"
+	case sortByType:
+		return "type"
+	case sortBySize:
+		return "size"
+	default:
+		return "name"
+	}
+}
 
 type fileListModel struct {
 	files        []tracker.TrackedFile
@@ -17,18 +43,56 @@ type fileListModel struct {
 	filtering    bool
 	height       int
 	width        int
+	sortMode     sortMode
 }
 
 func newFileListModel() fileListModel {
-	return fileListModel{cursor: 0}
+	return fileListModel{cursor: 0, sortMode: sortByModified}
 }
 
 func (m *fileListModel) setFiles(files []tracker.TrackedFile) {
 	m.files = files
+	m.sortFiles()
 	if m.cursor >= len(m.files) {
 		m.cursor = max(0, len(m.files)-1)
 	}
 	m.adjustScroll()
+}
+
+func (m *fileListModel) cycleSortMode() {
+	m.sortMode = (m.sortMode + 1) % sortModeCount
+	m.sortFiles()
+	m.cursor = 0
+	m.adjustScroll()
+}
+
+func (m *fileListModel) sortFiles() {
+	sorted := make([]tracker.TrackedFile, len(m.files))
+	copy(sorted, m.files)
+
+	switch m.sortMode {
+	case sortByName:
+		sort.Slice(sorted, func(i, j int) bool {
+			return strings.ToLower(filepath.Base(sorted[i].Path)) < strings.ToLower(filepath.Base(sorted[j].Path))
+		})
+	case sortByModified:
+		sort.Slice(sorted, func(i, j int) bool {
+			return sorted[i].AddedAt > sorted[j].AddedAt // newest first
+		})
+	case sortByType:
+		sort.Slice(sorted, func(i, j int) bool {
+			if sorted[i].FileType == sorted[j].FileType {
+				return strings.ToLower(filepath.Base(sorted[i].Path)) < strings.ToLower(filepath.Base(sorted[j].Path))
+			}
+			return sorted[i].FileType < sorted[j].FileType
+		})
+	case sortBySize:
+		sort.Slice(sorted, func(i, j int) bool {
+			return sorted[i].Size > sorted[j].Size // largest first
+		})
+	}
+
+	m.files = sorted
 }
 
 func (m *fileListModel) filteredFiles() []tracker.TrackedFile {
@@ -91,7 +155,7 @@ func (m *fileListModel) view() string {
 	} else if m.filter != "" {
 		fmt.Fprintf(&sb, "Filter: %s (esc to clear)\n", m.filter)
 	} else {
-		sb.WriteString("Files\n")
+		fmt.Fprintf(&sb, "Files [▼ %s]\n", m.sortMode)
 	}
 
 	visibleRows := m.height - 2

@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/MashellHan/agent-file-preview/internal/hook"
 	"github.com/MashellHan/agent-file-preview/internal/preview"
 	"github.com/MashellHan/agent-file-preview/internal/tracker"
 	"github.com/MashellHan/agent-file-preview/internal/ui"
@@ -62,6 +63,23 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
+	case "setup":
+		if hook.IsInstalled() {
+			fmt.Println("Hook already installed.")
+			return
+		}
+		if err := hook.Install(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("PostToolUse hook installed in ~/.claude/settings.json")
+		fmt.Println("Claude Code will now auto-track files on Write and Edit.")
+	case "unsetup":
+		if err := hook.Uninstall(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("Hook removed from ~/.claude/settings.json")
 	case "help", "--help", "-h":
 		printHelp()
 	case "version", "--version", "-v":
@@ -91,6 +109,8 @@ func printHelp() {
 		"  agent-file-preview remove <path> Untrack a file",
 		"  agent-file-preview list         List tracked files",
 		"  agent-file-preview clear        Clear all tracked files",
+		"  agent-file-preview setup        Install Claude Code hook",
+		"  agent-file-preview unsetup      Remove Claude Code hook",
 		"  agent-file-preview version      Show version",
 	}
 	fmt.Println(strings.Join(help, "\n"))

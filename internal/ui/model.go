@@ -222,6 +222,9 @@ func (m Model) handleListKey(key string) (tea.Model, tea.Cmd) {
 		}
 	case "d":
 		m.showDirTree()
+	case "s":
+		m.fileList.cycleSortMode()
+		m.updatePreview()
 	case "/":
 		m.fileList.filtering = true
 		m.fileList.filter = ""
