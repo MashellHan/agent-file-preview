@@ -1263,6 +1263,67 @@ func TestUpdate_Enter_SwitchesToPreview(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Model – List keys that return tea.Cmd: o, c, y
+// ---------------------------------------------------------------------------
+
+func TestUpdate_ListMode_OpenReturnsCmd(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
+	if cmd == nil {
+		t.Fatal("'o' should return a non-nil cmd")
+	}
+}
+
+func TestUpdate_ListMode_CopyPathReturnsCmd(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	if cmd == nil {
+		t.Fatal("'c' should return a non-nil cmd")
+	}
+}
+
+func TestUpdate_ListMode_CopyContentReturnsCmd(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	if cmd == nil {
+		t.Fatal("'y' should return a non-nil cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – Preview mode: default viewport passthrough
+// ---------------------------------------------------------------------------
+
+func TestUpdate_PreviewMode_DefaultPassthrough(t *testing.T) {
+	m := NewModel()
+	m.focus = focusPreview
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.previewPane.setSize(80, 30)
+	m.previewPane.setContent("/tmp/test.txt", strings.Repeat("line\n", 100))
+
+	// A key that doesn't match any explicit case should pass through to viewport
+	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
+	// Just verify no panic
+}
+
+// ---------------------------------------------------------------------------
 // Sort order tests
 // ---------------------------------------------------------------------------
 

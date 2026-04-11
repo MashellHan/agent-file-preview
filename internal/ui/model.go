@@ -696,7 +696,7 @@ func renderGitDiff(path string, width int) string {
 	if isTracked {
 		cmd = exec.Command("git", "-C", dir, "diff", "HEAD", "--", name)
 	} else {
-		cmd = exec.Command("git", "-C", dir, "diff", "--no-index", "/dev/null", path)
+		cmd = exec.Command("git", "-C", dir, "diff", "--no-index", os.DevNull, path)
 	}
 
 	out, err := cmd.Output()
