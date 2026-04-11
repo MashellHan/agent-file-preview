@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MashellHan/agent-file-preview/internal/tracker"
 	tea "github.com/charmbracelet/bubbletea"
@@ -963,5 +965,411 @@ func TestFocusPaneConstants(t *testing.T) {
 	}
 	if focusPreview != 1 {
 		t.Fatal("focusPreview should be 1")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// formatRelativeTime
+// ---------------------------------------------------------------------------
+
+func TestFormatRelativeTime(t *testing.T) {
+	now := time.Now()
+	tests := []struct {
+		name string
+		t    time.Time
+		want string
+	}{
+		{"just now", now.Add(-10 * time.Second), "just now"},
+		{"1 minute ago", now.Add(-1 * time.Minute), "1 minute ago"},
+		{"5 minutes ago", now.Add(-5 * time.Minute), "5 minutes ago"},
+		{"1 hour ago", now.Add(-1 * time.Hour), "1 hour ago"},
+		{"3 hours ago", now.Add(-3 * time.Hour), "3 hours ago"},
+		{"1 day ago", now.Add(-24 * time.Hour), "1 day ago"},
+		{"5 days ago", now.Add(-5 * 24 * time.Hour), "5 days ago"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := formatRelativeTime(tt.t)
+			if got != tt.want {
+				t.Fatalf("formatRelativeTime(%v) = %q, want %q", tt.t, got, tt.want)
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// formatDiffOutput
+// ---------------------------------------------------------------------------
+
+func TestFormatDiffOutput_BasicDiff(t *testing.T) {
+	diff := `diff --git a/main.go b/main.go
+index 1234567..abcdefg 100644
+--- a/main.go
++++ b/main.go
+@@ -1,3 +1,4 @@
+ package main
++import "fmt"
+-import "os"
+ func main() {`
+
+	result := formatDiffOutput(diff, 80)
+	if result == "" {
+		t.Fatal("formatDiffOutput should return non-empty string")
+	}
+	if !strings.Contains(result, "GIT DIFF") {
+		t.Fatal("output should contain 'GIT DIFF' header")
+	}
+}
+
+func TestFormatDiffOutput_EmptyDiff(t *testing.T) {
+	result := formatDiffOutput("", 80)
+	if result == "" {
+		t.Fatal("formatDiffOutput with empty diff should still return header")
+	}
+}
+
+func TestFormatDiffOutput_LongLine_Truncated(t *testing.T) {
+	longLine := "+" + strings.Repeat("a", 200)
+	result := formatDiffOutput(longLine, 50)
+	// Should not panic and should contain truncated content
+	if result == "" {
+		t.Fatal("should handle long lines")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – Info toggle (i key)
+// ---------------------------------------------------------------------------
+
+func TestUpdate_InfoToggle(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	// Press 'i' to enable info
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	um := updated.(Model)
+	if !um.showInfo {
+		t.Fatal("pressing 'i' should enable showInfo")
+	}
+	if um.showDiff {
+		t.Fatal("showDiff should be false when showInfo is enabled")
+	}
+
+	// Press 'i' again to toggle off
+	updated2, _ := um.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	um2 := updated2.(Model)
+	if um2.showInfo {
+		t.Fatal("pressing 'i' again should disable showInfo")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – Diff toggle (D key)
+// ---------------------------------------------------------------------------
+
+func TestUpdate_DiffToggle(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	// Press 'D' to enable diff
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+	um := updated.(Model)
+	if !um.showDiff {
+		t.Fatal("pressing 'D' should enable showDiff")
+	}
+	if um.showInfo {
+		t.Fatal("showInfo should be false when showDiff is enabled")
+	}
+
+	// Press 'D' again to toggle off
+	updated2, _ := um.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+	um2 := updated2.(Model)
+	if um2.showDiff {
+		t.Fatal("pressing 'D' again should disable showDiff")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – Info and Diff are mutually exclusive
+// ---------------------------------------------------------------------------
+
+func TestUpdate_InfoAndDiff_MutuallyExclusive(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	// Enable info
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	um := updated.(Model)
+	if !um.showInfo {
+		t.Fatal("info should be enabled")
+	}
+
+	// Now enable diff — should disable info
+	updated2, _ := um.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+	um2 := updated2.(Model)
+	if !um2.showDiff {
+		t.Fatal("diff should be enabled")
+	}
+	if um2.showInfo {
+		t.Fatal("info should be disabled when diff is enabled")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – renderDoneMsg
+// ---------------------------------------------------------------------------
+
+func TestUpdate_RenderDoneMsg_Success(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.previewPane.currentPath = "/tmp/test.txt"
+
+	updated, _ := m.Update(renderDoneMsg{
+		path:    "/tmp/test.txt",
+		content: "Hello, World!",
+	})
+	um := updated.(Model)
+	if um.previewPane.loading {
+		t.Fatal("loading should be false after renderDoneMsg")
+	}
+}
+
+func TestUpdate_RenderDoneMsg_Error(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.previewPane.currentPath = "/tmp/test.txt"
+
+	updated, _ := m.Update(renderDoneMsg{
+		path: "/tmp/test.txt",
+		err:  testError("render failed"),
+	})
+	um := updated.(Model)
+	if um.previewPane.loading {
+		t.Fatal("loading should be false after error renderDoneMsg")
+	}
+}
+
+func TestUpdate_RenderDoneMsg_StalePathIgnored(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.previewPane.currentPath = "/tmp/current.txt"
+
+	// Deliver a renderDoneMsg for a different path
+	updated, _ := m.Update(renderDoneMsg{
+		path:    "/tmp/stale.txt",
+		content: "stale content",
+	})
+	um := updated.(Model)
+	// currentPath should still be the same
+	if um.previewPane.currentPath != "/tmp/current.txt" {
+		t.Fatal("stale renderDoneMsg should not change currentPath")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – untrackDoneMsg
+// ---------------------------------------------------------------------------
+
+func TestUpdate_UntrackDoneMsg(t *testing.T) {
+	m := NewModel()
+	m.lastPath = "/tmp/test.txt"
+
+	updated, cmd := m.Update(untrackDoneMsg{path: "/tmp/test.txt"})
+	um := updated.(Model)
+	if um.lastPath != "" {
+		t.Fatal("lastPath should be cleared after untrack")
+	}
+	if !strings.Contains(um.flash, "Untracked") {
+		t.Fatal("flash should contain 'Untracked'")
+	}
+	if cmd == nil {
+		t.Fatal("untrackDoneMsg should return a batch command")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – Preview pane: scroll keys
+// ---------------------------------------------------------------------------
+
+func TestUpdate_PreviewMode_ScrollKeys(t *testing.T) {
+	m := NewModel()
+	m.focus = focusPreview
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.previewPane.setSize(80, 30)
+	m.previewPane.setContent("/tmp/test.txt", strings.Repeat("line\n", 100))
+
+	// Test various scroll keys
+	scrollKeys := []string{"j", "k", "g", "G", "d", "u"}
+	for _, key := range scrollKeys {
+		_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+		// Just verify no panic
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – Sort mode (s key)
+// ---------------------------------------------------------------------------
+
+func TestUpdate_SortMode_SCycles(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	initial := m.fileList.sortMode
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	um := updated.(Model)
+	if um.fileList.sortMode == initial {
+		t.Fatal("pressing 's' should change the sort mode")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – Enter key switches to preview
+// ---------------------------------------------------------------------------
+
+func TestUpdate_Enter_SwitchesToPreview(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	um := updated.(Model)
+	if um.focus != focusPreview {
+		t.Fatal("enter should switch focus to preview pane")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Sort order tests
+// ---------------------------------------------------------------------------
+
+func TestSortByName(t *testing.T) {
+	m := listWithFiles(sampleFiles())
+	m.sortMode = sortByName
+	m.sortFiles()
+
+	files := m.filteredFiles()
+	if len(files) < 2 {
+		t.Fatal("need at least 2 files for sort test")
+	}
+	// Should be alphabetical: data.json, main.go, readme.md
+	for i := 0; i < len(files)-1; i++ {
+		a := strings.ToLower(files[i].Path)
+		b := strings.ToLower(files[i+1].Path)
+		if a > b {
+			t.Fatalf("sort by name: %q should come before %q", a, b)
+		}
+	}
+}
+
+func TestSortBySize(t *testing.T) {
+	m := listWithFiles(sampleFiles())
+	m.sortMode = sortBySize
+	m.sortFiles()
+
+	files := m.filteredFiles()
+	// Should be largest first
+	for i := 0; i < len(files)-1; i++ {
+		if files[i].Size < files[i+1].Size {
+			t.Fatalf("sort by size: %d should be >= %d", files[i].Size, files[i+1].Size)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// adjustScroll
+// ---------------------------------------------------------------------------
+
+func TestAdjustScroll_CursorAboveView(t *testing.T) {
+	m := listWithFiles(sampleFiles())
+	m.scrollOffset = 2
+	m.cursor = 0
+	m.adjustScroll()
+	if m.scrollOffset != 0 {
+		t.Fatalf("scrollOffset should be 0 when cursor is above view, got %d", m.scrollOffset)
+	}
+}
+
+func TestAdjustScroll_CursorBelowView(t *testing.T) {
+	m := listWithFiles(sampleFiles())
+	m.height = 4 // visibleRows = 2
+	m.scrollOffset = 0
+	m.cursor = 2
+	m.adjustScroll()
+	if m.scrollOffset == 0 {
+		t.Fatal("scrollOffset should be non-zero when cursor is below visible area")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// previewPaneModel – renderHeader
+// ---------------------------------------------------------------------------
+
+func TestPreviewPane_RenderHeader_NoFile(t *testing.T) {
+	p := newPreviewPaneModel()
+	p.setSize(80, 30)
+	result := p.renderHeader()
+	if !strings.Contains(result, "No file selected") {
+		t.Fatal("renderHeader should show 'No file selected' when no path set")
+	}
+}
+
+func TestPreviewPane_RenderHeader_WithFile(t *testing.T) {
+	p := newPreviewPaneModel()
+	p.setSize(80, 30)
+	// Create a temp file to test with
+	tmpFile := t.TempDir() + "/test.go"
+	if err := os.WriteFile(tmpFile, []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	p.currentPath = tmpFile
+	result := p.renderHeader()
+	if !strings.Contains(result, "test.go") {
+		t.Fatal("renderHeader should contain the filename")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – updatePreview resets info/diff
+// ---------------------------------------------------------------------------
+
+func TestUpdatePreview_ResetsInfoAndDiff(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+	m.showInfo = true
+	m.showDiff = true
+	m.lastPath = "different/path"
+
+	m.updatePreview()
+	if m.showInfo {
+		t.Fatal("updatePreview should reset showInfo when path changes")
+	}
+	if m.showDiff {
+		t.Fatal("updatePreview should reset showDiff when path changes")
 	}
 }
