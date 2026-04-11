@@ -52,38 +52,36 @@ func (m *previewPaneModel) setContent(path string, content string) {
 	m.viewport.GotoTop()
 }
 
-func (m *previewPaneModel) renderFile(path string) {
+func (m *previewPaneModel) renderFile(path string) tea.Cmd {
 	if path == "" {
 		m.setContent("", "No file selected")
-		return
+		return nil
 	}
-	if path == m.currentPath {
-		return
+	if path == m.currentPath && !m.loading {
+		return nil
 	}
 
 	m.loading = true
 	m.currentPath = path
+	width := m.width - 2
 
-	content, err := preview.RenderCached(path, m.width-2)
-	if err != nil {
-		m.setContent(path, lipgloss.NewStyle().Foreground(Red).Render("Error: "+err.Error()))
-		return
+	return func() tea.Msg {
+		content, err := preview.RenderCached(path, width)
+		return renderDoneMsg{path: path, content: content, err: err}
 	}
-	m.setContent(path, content)
 }
 
 // renderFileAs renders a path with a forced file type (e.g., force directory tree view).
-func (m *previewPaneModel) renderFileAs(path string, ft preview.FileType) {
+func (m *previewPaneModel) renderFileAs(path string, ft preview.FileType) tea.Cmd {
 	m.loading = true
 	m.currentPath = path
+	width := m.width - 2
 
-	renderer := preview.GetRenderer(ft)
-	content, err := renderer.Render(path, m.width-2)
-	if err != nil {
-		m.setContent(path, lipgloss.NewStyle().Foreground(Red).Render("Error: "+err.Error()))
-		return
+	return func() tea.Msg {
+		renderer := preview.GetRenderer(ft)
+		content, err := renderer.Render(path, width)
+		return renderDoneMsg{path: path, content: content, err: err}
 	}
-	m.setContent(path, content)
 }
 
 func (m *previewPaneModel) renderHeader() string {

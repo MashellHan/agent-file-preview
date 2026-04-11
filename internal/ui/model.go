@@ -90,7 +90,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case filesMsg:
 		if msg.err == nil {
 			m.fileList.setFiles(msg.files)
-			m.updatePreview()
+			cmd := m.updatePreview()
+			return m, cmd
 		}
 		return m, nil
 
@@ -110,6 +111,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash = "Untracked " + name
 		m.lastPath = ""
 		return m, tea.Batch(m.loadFiles(), flashCmd())
+
+	case renderDoneMsg:
+		if msg.path == m.previewPane.currentPath {
+			if msg.err != nil {
+				m.previewPane.setContent(msg.path, lipgloss.NewStyle().Foreground(Red).Render("Error: "+msg.err.Error()))
+			} else {
+				m.previewPane.setContent(msg.path, msg.content)
+			}
+		}
+		return m, nil
 
 	case tea.KeyMsg:
 		return m.handleKey(msg)
@@ -166,25 +177,23 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.fileList.filtering = false
 			m.fileList.filter = ""
 			m.fileList.cursor = 0
-			m.updatePreview()
-			return m, nil
+			return m, m.updatePreview()
 		case "enter":
 			m.fileList.filtering = false
 			m.fileList.cursor = 0
-			m.updatePreview()
-			return m, nil
+			return m, m.updatePreview()
 		case "backspace":
 			if len(m.fileList.filter) > 0 {
 				m.fileList.filter = m.fileList.filter[:len(m.fileList.filter)-1]
 				m.fileList.cursor = 0
-				m.updatePreview()
+				return m, m.updatePreview()
 			}
 			return m, nil
 		default:
 			if len([]rune(key)) == 1 {
 				m.fileList.filter += key
 				m.fileList.cursor = 0
-				m.updatePreview()
+				return m, m.updatePreview()
 			}
 			return m, nil
 		}
@@ -200,13 +209,13 @@ func (m Model) handleListKey(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "j", "down":
 		m.fileList.moveDown()
-		m.updatePreview()
+		return m, m.updatePreview()
 	case "k", "up":
 		m.fileList.moveUp()
-		m.updatePreview()
+		return m, m.updatePreview()
 	case "enter":
 		m.focus = focusPreview
-		m.updatePreview()
+		return m, m.updatePreview()
 	case "o":
 		return m, m.openFile()
 	case "c":
@@ -221,10 +230,10 @@ func (m Model) handleListKey(key string) (tea.Model, tea.Cmd) {
 			m.flash = fmt.Sprintf("Untrack %s? (y/n)", filepath.Base(f.Path))
 		}
 	case "d":
-		m.showDirTree()
+		return m, m.showDirTree()
 	case "s":
 		m.fileList.cycleSortMode()
-		m.updatePreview()
+		return m, m.updatePreview()
 	case "/":
 		m.fileList.filtering = true
 		m.fileList.filter = ""
@@ -232,7 +241,7 @@ func (m Model) handleListKey(key string) (tea.Model, tea.Cmd) {
 		if m.fileList.filter != "" {
 			m.fileList.filter = ""
 			m.fileList.cursor = 0
-			m.updatePreview()
+			return m, m.updatePreview()
 		}
 	}
 	return m, nil
@@ -280,30 +289,30 @@ func (m *Model) updateLayout() {
 	}
 }
 
-func (m *Model) updatePreview() {
+func (m *Model) updatePreview() tea.Cmd {
 	f, ok := m.fileList.selectedFile()
 	if !ok {
 		m.previewPane.setContent("", "No file selected")
-		return
+		return nil
 	}
 	if f.Path != m.lastPath {
 		m.lastPath = f.Path
-		m.previewPane.renderFile(f.Path)
+		return m.previewPane.renderFile(f.Path)
 	}
+	return nil
 }
 
-func (m *Model) showDirTree() {
+func (m *Model) showDirTree() tea.Cmd {
 	f, ok := m.fileList.selectedFile()
 	if !ok {
-		return
+		return nil
 	}
 	m.lastPath = "" // force re-render
-	// Show parent directory tree for the selected file
 	dirPath := filepath.Dir(f.Path)
 	if info, err := os.Stat(f.Path); err == nil && info.IsDir() {
 		dirPath = f.Path
 	}
-	m.previewPane.renderFileAs(dirPath, preview.TypeDirectory)
+	return m.previewPane.renderFileAs(dirPath, preview.TypeDirectory)
 }
 
 func (m Model) openFile() tea.Cmd {
