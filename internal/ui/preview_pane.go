@@ -57,9 +57,6 @@ func (m *previewPaneModel) renderFile(path string) tea.Cmd {
 		m.setContent("", "No file selected")
 		return nil
 	}
-	if path == m.currentPath && !m.loading {
-		return nil
-	}
 
 	m.loading = true
 	m.currentPath = path

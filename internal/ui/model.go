@@ -99,6 +99,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case refreshMsg:
+		m.lastPath = "" // reset to force updatePreview to re-check file content on disk
 		return m, tea.Batch(m.loadFiles(), tickCmd())
 
 	case flashClearMsg:

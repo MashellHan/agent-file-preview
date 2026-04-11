@@ -1654,9 +1654,14 @@ func TestRenderFile_SamePath(t *testing.T) {
 	p.currentPath = "/tmp/test.txt"
 	p.loading = false
 
+	// Same path should still trigger a render so the cache can check
+	// if the file was modified on disk (modTime comparison).
 	cmd := p.renderFile("/tmp/test.txt")
-	if cmd != nil {
-		t.Fatal("renderFile with same path and not loading should return nil")
+	if cmd == nil {
+		t.Fatal("renderFile with same path should return a cmd for cache staleness check")
+	}
+	if !p.loading {
+		t.Fatal("loading should be true after renderFile")
 	}
 }
 
