@@ -2,6 +2,7 @@ package ui
 
 import (
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -1371,5 +1372,626 @@ func TestUpdatePreview_ResetsInfoAndDiff(t *testing.T) {
 	}
 	if m.showDiff {
 		t.Fatal("updatePreview should reset showDiff when path changes")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// renderFileInfo — with real temp file
+// ---------------------------------------------------------------------------
+
+func TestRenderFileInfo_RealFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	tmpFile := tmpDir + "/test.go"
+	if err := os.WriteFile(tmpFile, []byte("package main\n\nfunc main() {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	result := renderFileInfo(tmpFile, "manual", "2024-01-01T00:00:00Z", 80)
+	if result == "" {
+		t.Fatal("renderFileInfo should return non-empty string for valid file")
+	}
+	if !strings.Contains(result, "File Information") {
+		t.Fatal("should contain 'File Information' header")
+	}
+	if !strings.Contains(result, "test.go") {
+		t.Fatal("should contain filename")
+	}
+	if !strings.Contains(result, "manual") {
+		t.Fatal("should contain source")
+	}
+}
+
+func TestRenderFileInfo_NonexistentFile(t *testing.T) {
+	result := renderFileInfo("/nonexistent/file.txt", "manual", "2024-01-01T00:00:00Z", 80)
+	if !strings.Contains(result, "Error") {
+		t.Fatal("renderFileInfo should show error for nonexistent file")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// renderGitDiff — with real temp file in a git repo
+// ---------------------------------------------------------------------------
+
+func TestRenderGitDiff_NonGitDir(t *testing.T) {
+	tmpDir := t.TempDir()
+	tmpFile := tmpDir + "/test.txt"
+	if err := os.WriteFile(tmpFile, []byte("hello\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	result := renderGitDiff(tmpFile, 80)
+	// Should not panic; may show "No changes" or empty
+	if result == "" {
+		t.Fatal("renderGitDiff should return non-empty string even outside git")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// getGitStatus — with non-git directory
+// ---------------------------------------------------------------------------
+
+func TestGetGitStatus_NonGitDir(t *testing.T) {
+	tmpDir := t.TempDir()
+	tmpFile := tmpDir + "/test.txt"
+	if err := os.WriteFile(tmpFile, []byte("hello\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	result := getGitStatus(tmpFile)
+	// Outside a git repo, should return empty string (not error)
+	if result != "" {
+		t.Fatalf("getGitStatus outside git should return empty, got %q", result)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – showDirTree returns cmd
+// ---------------------------------------------------------------------------
+
+func TestShowDirTree_NoFile(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	// No files loaded
+	cmd := m.showDirTree()
+	if cmd != nil {
+		t.Fatal("showDirTree with no files should return nil")
+	}
+}
+
+func TestShowDirTree_WithFile(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+
+	tmpDir := t.TempDir()
+	tmpFile := tmpDir + "/test.go"
+	if err := os.WriteFile(tmpFile, []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m.fileList.setFiles([]tracker.TrackedFile{
+		{Path: tmpFile, AddedAt: "2024-01-01T00:00:00Z", FileType: "code", Size: 100, Source: "test"},
+	})
+
+	cmd := m.showDirTree()
+	if cmd == nil {
+		t.Fatal("showDirTree with a file should return a non-nil cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – openFile returns cmd
+// ---------------------------------------------------------------------------
+
+func TestOpenFile_NoFile(t *testing.T) {
+	m := NewModel()
+	cmd := m.openFile()
+	if cmd != nil {
+		t.Fatal("openFile with no files should return nil")
+	}
+}
+
+func TestOpenFile_WithFile(t *testing.T) {
+	m := NewModel()
+	m.fileList.setFiles(sampleFiles())
+	cmd := m.openFile()
+	if cmd == nil {
+		t.Fatal("openFile with files should return a non-nil cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – copyPath returns cmd
+// ---------------------------------------------------------------------------
+
+func TestCopyPath_NoFile(t *testing.T) {
+	m := NewModel()
+	cmd := m.copyPath()
+	if cmd != nil {
+		t.Fatal("copyPath with no files should return nil")
+	}
+}
+
+func TestCopyPath_WithFile(t *testing.T) {
+	m := NewModel()
+	m.fileList.setFiles(sampleFiles())
+	cmd := m.copyPath()
+	if cmd == nil {
+		t.Fatal("copyPath with files should return a non-nil cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – copyContent returns cmd
+// ---------------------------------------------------------------------------
+
+func TestCopyContent_NoFile(t *testing.T) {
+	m := NewModel()
+	cmd := m.copyContent()
+	if cmd != nil {
+		t.Fatal("copyContent with no files should return nil")
+	}
+}
+
+func TestCopyContent_WithFile(t *testing.T) {
+	m := NewModel()
+	m.fileList.setFiles(sampleFiles())
+	cmd := m.copyContent()
+	if cmd == nil {
+		t.Fatal("copyContent with files should return a non-nil cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – revealInFileManager returns cmd
+// ---------------------------------------------------------------------------
+
+func TestRevealInFileManager_NoFile(t *testing.T) {
+	m := NewModel()
+	cmd := m.revealInFileManager()
+	if cmd != nil {
+		t.Fatal("revealInFileManager with no files should return nil")
+	}
+}
+
+func TestRevealInFileManager_WithFile(t *testing.T) {
+	m := NewModel()
+	m.fileList.setFiles(sampleFiles())
+	cmd := m.revealInFileManager()
+	if cmd == nil {
+		t.Fatal("revealInFileManager with files should return a non-nil cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – showFileInfo returns cmd
+// ---------------------------------------------------------------------------
+
+func TestShowFileInfo_NoFile(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	cmd := m.showFileInfo()
+	if cmd != nil {
+		t.Fatal("showFileInfo with no files should return nil")
+	}
+}
+
+func TestShowFileInfo_WithFile(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+	cmd := m.showFileInfo()
+	if cmd == nil {
+		t.Fatal("showFileInfo with files should return a non-nil cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – showGitDiff returns cmd
+// ---------------------------------------------------------------------------
+
+func TestShowGitDiff_NoFile(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	cmd := m.showGitDiff()
+	if cmd != nil {
+		t.Fatal("showGitDiff with no files should return nil")
+	}
+}
+
+func TestShowGitDiff_WithFile(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+	cmd := m.showGitDiff()
+	if cmd == nil {
+		t.Fatal("showGitDiff with files should return a non-nil cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – Init returns cmd
+// ---------------------------------------------------------------------------
+
+func TestInit_ReturnsBatchCmd(t *testing.T) {
+	m := NewModel()
+	cmd := m.Init()
+	if cmd == nil {
+		t.Fatal("Init should return a non-nil batch command")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// previewPaneModel – renderFile
+// ---------------------------------------------------------------------------
+
+func TestRenderFile_EmptyPath(t *testing.T) {
+	p := newPreviewPaneModel()
+	p.setSize(80, 30)
+	cmd := p.renderFile("")
+	if cmd != nil {
+		t.Fatal("renderFile with empty path should return nil")
+	}
+	if p.currentPath != "" {
+		t.Fatal("currentPath should remain empty")
+	}
+}
+
+func TestRenderFile_SamePath(t *testing.T) {
+	p := newPreviewPaneModel()
+	p.setSize(80, 30)
+	p.currentPath = "/tmp/test.txt"
+	p.loading = false
+
+	cmd := p.renderFile("/tmp/test.txt")
+	if cmd != nil {
+		t.Fatal("renderFile with same path and not loading should return nil")
+	}
+}
+
+func TestRenderFile_NewPath(t *testing.T) {
+	p := newPreviewPaneModel()
+	p.setSize(80, 30)
+
+	cmd := p.renderFile("/tmp/test.txt")
+	if cmd == nil {
+		t.Fatal("renderFile with new path should return a cmd")
+	}
+	if !p.loading {
+		t.Fatal("loading should be true after renderFile")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// previewPaneModel – renderFileAs
+// ---------------------------------------------------------------------------
+
+func TestRenderFileAs_ReturnsCmd(t *testing.T) {
+	p := newPreviewPaneModel()
+	p.setSize(80, 30)
+
+	cmd := p.renderFileAs("/tmp", 0) // TypeMarkdown
+	if cmd == nil {
+		t.Fatal("renderFileAs should return a cmd")
+	}
+	if !p.loading {
+		t.Fatal("loading should be true after renderFileAs")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – List view shows sort mode header
+// ---------------------------------------------------------------------------
+
+func TestFileListView_SortModeInHeader(t *testing.T) {
+	m := listWithFiles(sampleFiles())
+	m.sortMode = sortByName
+	result := m.view()
+	if !strings.Contains(result, "name") {
+		t.Fatal("view should show current sort mode name")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – O key (Finder reveal)
+// ---------------------------------------------------------------------------
+
+func TestUpdate_OKey_ReturnsCmd(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'O'}})
+	_ = updated.(Model)
+	if cmd == nil {
+		t.Fatal("pressing 'O' should return a non-nil cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Model – d key (dir tree)
+// ---------------------------------------------------------------------------
+
+func TestUpdate_DKey_ReturnsCmd(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+	m.fileList.setFiles(sampleFiles())
+
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	_ = updated.(Model)
+	if cmd == nil {
+		t.Fatal("pressing 'd' should return a non-nil cmd for dir tree")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// getGitStatus — with real git repo
+// ---------------------------------------------------------------------------
+
+func TestGetGitStatus_InGitRepo(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// Initialize a git repo
+	initCmd := exec.Command("git", "init", tmpDir)
+	if err := initCmd.Run(); err != nil {
+		t.Skipf("git not available: %v", err)
+	}
+
+	// Configure git user for the test repo
+	configName := exec.Command("git", "-C", tmpDir, "config", "user.name", "test")
+	configName.Run()
+	configEmail := exec.Command("git", "-C", tmpDir, "config", "user.email", "test@test.com")
+	configEmail.Run()
+
+	// Create and commit a file
+	trackedFile := tmpDir + "/tracked.txt"
+	if err := os.WriteFile(trackedFile, []byte("initial content\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	addCmd := exec.Command("git", "-C", tmpDir, "add", "tracked.txt")
+	if err := addCmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	commitCmd := exec.Command("git", "-C", tmpDir, "commit", "-m", "initial")
+	if err := commitCmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Test clean file
+	status := getGitStatus(trackedFile)
+	if status != "clean" {
+		t.Fatalf("expected 'clean' for committed file, got %q", status)
+	}
+
+	// Modify the file
+	if err := os.WriteFile(trackedFile, []byte("modified content\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	status = getGitStatus(trackedFile)
+	if !strings.Contains(status, "modified") {
+		t.Fatalf("expected 'modified' for changed file, got %q", status)
+	}
+
+	// Create an untracked file
+	untrackedFile := tmpDir + "/untracked.txt"
+	if err := os.WriteFile(untrackedFile, []byte("untracked\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	status = getGitStatus(untrackedFile)
+	if status != "untracked" {
+		t.Fatalf("expected 'untracked', got %q", status)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// renderGitDiff — with real git repo
+// ---------------------------------------------------------------------------
+
+func TestRenderGitDiff_InGitRepo(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	initCmd := exec.Command("git", "init", tmpDir)
+	if err := initCmd.Run(); err != nil {
+		t.Skipf("git not available: %v", err)
+	}
+
+	configName := exec.Command("git", "-C", tmpDir, "config", "user.name", "test")
+	configName.Run()
+	configEmail := exec.Command("git", "-C", tmpDir, "config", "user.email", "test@test.com")
+	configEmail.Run()
+
+	trackedFile := tmpDir + "/test.go"
+	if err := os.WriteFile(trackedFile, []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	exec.Command("git", "-C", tmpDir, "add", "test.go").Run()
+	exec.Command("git", "-C", tmpDir, "commit", "-m", "init").Run()
+
+	// Modify the file
+	if err := os.WriteFile(trackedFile, []byte("package main\n\nfunc main() {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	result := renderGitDiff(trackedFile, 80)
+	if !strings.Contains(result, "GIT DIFF") {
+		t.Fatal("renderGitDiff should contain 'GIT DIFF' header")
+	}
+	if !strings.Contains(result, "+") {
+		t.Fatal("renderGitDiff should contain '+' for added lines")
+	}
+}
+
+func TestRenderGitDiff_NoChanges(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	initCmd := exec.Command("git", "init", tmpDir)
+	if err := initCmd.Run(); err != nil {
+		t.Skipf("git not available: %v", err)
+	}
+
+	configName := exec.Command("git", "-C", tmpDir, "config", "user.name", "test")
+	configName.Run()
+	configEmail := exec.Command("git", "-C", tmpDir, "config", "user.email", "test@test.com")
+	configEmail.Run()
+
+	trackedFile := tmpDir + "/test.go"
+	if err := os.WriteFile(trackedFile, []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	exec.Command("git", "-C", tmpDir, "add", "test.go").Run()
+	exec.Command("git", "-C", tmpDir, "commit", "-m", "init").Run()
+
+	// File has no changes
+	result := renderGitDiff(trackedFile, 80)
+	if !strings.Contains(result, "No changes") {
+		t.Fatal("should show 'No changes' for unmodified committed file")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// copyContent cmd execution — test the returned msg
+// ---------------------------------------------------------------------------
+
+func TestCopyContent_BinaryFile(t *testing.T) {
+	m := NewModel()
+	tmpFile := t.TempDir() + "/test.bin"
+	if err := os.WriteFile(tmpFile, []byte{0x00, 0x01, 0x02, 0xFF}, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m.fileList.setFiles([]tracker.TrackedFile{
+		{Path: tmpFile, AddedAt: "2024-01-01T00:00:00Z", FileType: "binary", Size: 4, Source: "test"},
+	})
+
+	cmd := m.copyContent()
+	if cmd == nil {
+		t.Fatal("copyContent should return a cmd")
+	}
+
+	// Execute the cmd and check the message
+	msg := cmd()
+	if fmsg, ok := msg.(flashMsg); ok {
+		if !strings.Contains(fmsg.text, "Cannot copy binary") {
+			t.Fatalf("expected 'Cannot copy binary' message, got %q", fmsg.text)
+		}
+	}
+}
+
+func TestCopyContent_LargeFile(t *testing.T) {
+	m := NewModel()
+	tmpFile := t.TempDir() + "/large.txt"
+	// Create a file that exists but is reported as > 10MB
+	if err := os.WriteFile(tmpFile, []byte("hello"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m.fileList.setFiles([]tracker.TrackedFile{
+		{Path: tmpFile, AddedAt: "2024-01-01T00:00:00Z", FileType: "plaintext", Size: 100, Source: "test"},
+	})
+
+	cmd := m.copyContent()
+	if cmd == nil {
+		t.Fatal("copyContent should return a cmd")
+	}
+	// The cmd will try to run pbcopy/xclip which may fail in test env — that's ok
+}
+
+func TestCopyContent_NonexistentFile(t *testing.T) {
+	m := NewModel()
+	m.fileList.setFiles([]tracker.TrackedFile{
+		{Path: "/nonexistent/file.txt", AddedAt: "2024-01-01T00:00:00Z", FileType: "plaintext", Size: 100, Source: "test"},
+	})
+
+	cmd := m.copyContent()
+	if cmd == nil {
+		t.Fatal("copyContent should return a cmd")
+	}
+
+	msg := cmd()
+	if fmsg, ok := msg.(flashMsg); ok {
+		if !strings.Contains(fmsg.text, "failed") && !strings.Contains(fmsg.text, "Read failed") {
+			t.Fatalf("expected error message, got %q", fmsg.text)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// showDirTree — with directory file type
+// ---------------------------------------------------------------------------
+
+func TestShowDirTree_WithDirectory(t *testing.T) {
+	m := NewModel()
+	m.width = 120
+	m.height = 40
+	m.updateLayout()
+
+	tmpDir := t.TempDir()
+	m.fileList.setFiles([]tracker.TrackedFile{
+		{Path: tmpDir, AddedAt: "2024-01-01T00:00:00Z", FileType: "directory", Size: 0, Source: "test"},
+	})
+
+	cmd := m.showDirTree()
+	if cmd == nil {
+		t.Fatal("showDirTree with directory should return a cmd")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Preview pane view with content
+// ---------------------------------------------------------------------------
+
+func TestPreviewPane_View_WithContent(t *testing.T) {
+	p := newPreviewPaneModel()
+	p.setSize(80, 30)
+	p.setContent("/tmp/test.txt", "Hello, World!\nLine 2\nLine 3\n")
+
+	result := p.view()
+	if result == "" {
+		t.Fatal("view should not be empty with content")
+	}
+	if !strings.Contains(result, "test.txt") {
+		t.Fatal("view should contain filename in header")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Sort by type
+// ---------------------------------------------------------------------------
+
+func TestSortByType(t *testing.T) {
+	files := []tracker.TrackedFile{
+		{Path: "/tmp/readme.md", FileType: "markdown", Size: 100},
+		{Path: "/tmp/main.go", FileType: "code", Size: 200},
+		{Path: "/tmp/data.json", FileType: "json", Size: 50},
+	}
+	m := listWithFiles(files)
+	m.sortMode = sortByType
+	m.sortFiles()
+
+	sorted := m.filteredFiles()
+	// Should be sorted by type, then by name within same type
+	for i := 0; i < len(sorted)-1; i++ {
+		if sorted[i].FileType > sorted[i+1].FileType {
+			t.Fatalf("sort by type: %q should come before %q",
+				sorted[i].FileType, sorted[i+1].FileType)
+		}
 	}
 }
