@@ -1,0 +1,23 @@
+# Binary
+agent-file-preview
+*.exe
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Review
+.review/
+
+# Demo recordings
+.demo-recordings/
+demo-recorder.yaml
+
+# Test
+coverage.out
