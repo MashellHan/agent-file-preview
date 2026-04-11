@@ -26,6 +26,9 @@ func (r *CodeRenderer) Render(path string, width int) (string, error) {
 	content := string(data)
 	filename := filepath.Base(path)
 
+	// Truncate source before highlighting to avoid splitting ANSI sequences
+	content = truncateLines(content, maxCodeLines)
+
 	lexer := lexers.Match(filename)
 	if lexer == nil {
 		lexer = lexers.Analyse(content)
@@ -48,9 +51,7 @@ func (r *CodeRenderer) Render(path string, width int) (string, error) {
 		return addLineNumbers(content), nil
 	}
 
-	result := buf.String()
-	result = truncateLines(result, maxCodeLines)
-	result = addLineNumbers(result)
+	result := addLineNumbers(buf.String())
 
 	if truncated {
 		result += "\n\n... (file truncated at 10MB)"
